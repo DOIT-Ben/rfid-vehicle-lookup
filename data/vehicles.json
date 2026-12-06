@@ -1,0 +1,8 @@
+{
+  "vehicles": [
+    { "token": "7KQ2M4XA", "plate": "示例A0107", "owner": "张文山", "registeredAt": "2026-04-02 14:41:56" },
+    { "token": "M2RD9P6L", "plate": "示例A2358", "owner": "李海涛", "registeredAt": "2026-03-18 09:27:41" },
+    { "token": "T8VX3HQN", "plate": "示例B7712", "owner": "王建国", "registeredAt": "2025-12-05 16:03:22" },
+    { "token": "C5JW7ZKE", "plate": "示例C9034", "owner": "陈晓东", "registeredAt": "2026-05-30 11:48:09" }
+  ]
+}

@@ -1,0 +1,17 @@
+{
+  "name": "rfid-vehicle-lookup",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "RFID 车辆信息扫码查询页 + 管理后台",
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node --disable-warning=ExperimentalWarning --test"
+  },
+  "engines": {
+    "node": ">=22.16.0"
+  },
+  "dependencies": {
+    "qrcode-generator": "^2.0.4"
+  }
+}

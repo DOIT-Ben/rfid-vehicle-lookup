@@ -1,0 +1,81 @@
+/* 扫码查询页。2026-12-04 照官方核验页重做：结构、尺寸和颜色都是量出来的 */
+
+/* 页面底子：和对方页面同一套重置 */
+*, ::before, ::after { box-sizing: border-box; margin: 0; padding: 0; border: 0 solid; }
+html, body, #app {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  position: relative;
+  font-size: 14px;
+  font-family: "Helvetica Neue", Helvetica, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", SimSun, sans-serif;
+  font-weight: 400;
+  color: #000;
+  background-color: #f8f8f8;
+  -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
+}
+html {
+  line-height: 1.5;
+  -webkit-text-size-adjust: 100%;
+}
+img, svg { display: block; vertical-align: middle; }
+img { max-width: 100%; height: auto; }
+
+/* 四行信息 */
+.contentBox { padding: 28px; }
+.card-line { padding: 12px 0; border-bottom: 1px solid #EBEDF0; display: flex; }
+.label { min-width: 90px; color: #646566; }
+
+/* 防伪图：按图的原始大小显示，最宽只占满值那一栏 */
+.el-image { position: relative; display: inline-block; overflow: hidden; }
+.el-image__inner { vertical-align: top; opacity: 1; width: 100%; height: 100%; }
+.el-image__preview { cursor: pointer; }
+
+/* 顶上居中的红色提示条（查不到车辆、查询失败），3 秒后消失 */
+.el-message {
+  position: fixed;
+  top: 16px;
+  left: 50%;
+  z-index: 2002;
+  display: flex;
+  align-items: center;
+  width: max-content;
+  max-width: calc(100% - 32px);
+  padding: 15px;
+  border: 1px solid;
+  border-radius: 4px;
+  background-color: #fef0f0;
+  border-color: #fde2e2;
+  box-shadow: 0 2px 12px #00000005;
+  transform: translate(-50%);
+  transition: opacity .3s, transform .3s;
+  overflow-wrap: anywhere;
+  overflow: hidden;
+}
+.el-icon { --color: inherit; height: 1em; width: 1em; line-height: 1em; display: inline-flex; justify-content: center; align-items: center; position: relative; fill: currentColor; color: var(--color); font-size: inherit; }
+.el-icon svg { height: 1em; width: 1em; }
+.el-message__icon { flex-shrink: 0; margin-right: 10px; font-size: 14px; color: #f56c6c; }
+.el-message__content { padding: 0; font-size: 14px; line-height: 1; color: #f56c6c; }
+.el-message-fade-enter-from, .el-message-fade-leave-to { opacity: 0; transform: translate(-50%, -100%); }
+
+/* 点开防伪图后的全屏预览：半透明黑底、图片居中、右上角一个关闭按钮 */
+.el-image-viewer__wrapper { position: fixed; top: 0; right: 0; bottom: 0; left: 0; touch-action: none; }
+.el-image-viewer__mask { position: absolute; width: 100%; height: 100%; top: 0; left: 0; opacity: .5; background: #000; }
+.el-image-viewer__btn {
+  position: absolute;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  opacity: .8;
+  cursor: pointer;
+  box-sizing: border-box;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.el-image-viewer__close { top: 40px; right: 40px; width: 44px; height: 44px; font-size: 24px; color: #fff; background-color: #606266; }
+.el-image-viewer__btn .el-icon { font-size: inherit; cursor: pointer; }
+.el-image-viewer__canvas { position: static; width: 100%; height: 100%; display: flex; justify-content: center; align-items: center; -webkit-user-select: none; user-select: none; }
+.el-image-viewer__img { transition: transform .3s; -webkit-user-drag: none; user-select: none; touch-action: none; }

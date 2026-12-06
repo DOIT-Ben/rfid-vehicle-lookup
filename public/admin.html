@@ -1,0 +1,351 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>车辆管理 - {{SITE_NAME}}</title>
+  <link rel="icon" type="image/png" href="/favicon.png">
+  <link rel="stylesheet" href="/admin.css">
+</head>
+<body>
+  <section id="login" class="login-page" hidden>
+    <img class="wave" src="/login-bg.png" alt="" aria-hidden="true">
+    <div class="tenant">
+      <button id="tenant-button" class="tenant-button" type="button" aria-label="单位" aria-haspopup="menu" aria-expanded="false" aria-controls="tenant-menu">
+        <svg class="tenant-icon" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 21V9h6v12"/><path d="M9 9h6"/></svg>
+      </button>
+      <div id="tenant-menu" class="tenant-menu" role="menu" hidden>
+        <button id="tenant-item" class="tenant-item" type="button" role="menuitemradio" aria-checked="true">
+          <span id="tenant-name">{{ORG_NAME}}</span>
+          <svg class="tenant-check" viewBox="0 0 7 6" width="12" height="12" aria-hidden="true"><path d="M0.8 3.1 2.6 4.9 6.2 0.9" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
+      </div>
+    </div>
+    <div class="login-container">
+      <div class="img" aria-hidden="true"><img src="/login-illustration.svg" alt="" width="865.76" height="682.89"></div>
+      <div class="login-box">
+        <div class="login-form">
+          <h1 id="login-title" class="login-title">{{ORG_NAME}}（车管系统）</h1>
+          <form id="login-form" class="login-content-form" novalidate>
+            <div class="form-item login-animation1">
+              <div class="form-item-content">
+                <div class="input">
+                  <span class="input-prefix"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 20c0-4 3.6-7 8-7s8 3 8 7"/></svg></span>
+                  <input id="username" type="text" placeholder="请输入用户名" autocomplete="username" autocapitalize="off" spellcheck="false" required>
+                </div>
+                <div class="form-item-error" hidden></div>
+              </div>
+            </div>
+            <div class="form-item login-animation2">
+              <div class="form-item-content">
+                <div class="input">
+                  <span class="input-prefix"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg></span>
+                  <input id="password" type="password" placeholder="请输入密码" autocomplete="current-password" required>
+                  <button id="toggle-password" class="input-suffix" type="button" aria-label="显示密码">
+                    <svg id="eye-open" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>
+                    <svg id="eye-closed" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" hidden><path d="M3 3l18 18"/><path d="M10.6 10.6a2 2 0 0 0 2.8 2.8"/><path d="M9.9 5.1A10.4 10.4 0 0 1 12 5c6.5 0 10 7 10 7a17.6 17.6 0 0 1-4.2 4.9"/><path d="M6.6 6.6A17.7 17.7 0 0 0 2 12s3.5 7 10 7a10.2 10.2 0 0 0 4.4-1"/></svg>
+                  </button>
+                </div>
+                <div class="form-item-error" hidden></div>
+              </div>
+            </div>
+            <div class="form-item login-animation4">
+              <div class="form-item-content">
+                <button type="submit" class="login-content-submit"><span>登 录</span></button>
+              </div>
+            </div>
+          </form>
+          <div class="login-msg login-animation4">* 温馨提示：建议使用谷歌、Microsoft Edge，版本 79.0.1072.62 及以上浏览器，360浏览器请使用极速模式</div>
+        </div>
+      </div>
+    </div>
+    <div id="toast" class="toast" role="alert" hidden>
+      <i class="el-icon toast-icon"><svg viewBox="0 0 1024 1024" width="14" height="14" aria-hidden="true"><path class="toast-mark" fill="currentColor"/></svg></i>
+      <p id="toast-text" class="toast-text"></p>
+    </div>
+    <!-- 第一次打开时的引导：其余部分压暗，右上角选单位的按钮亮着，左边一个气泡 -->
+    <div id="tenant-guide-overlay" class="tenant-guide-overlay" hidden></div>
+    <div id="tenant-guide-stage" class="tenant-guide-stage" hidden></div>
+    <div id="tenant-guide" class="tenant-guide" role="dialog" aria-labelledby="tenant-guide-title" aria-describedby="tenant-guide-text" hidden>
+      <div class="tenant-guide-tip" aria-hidden="true"></div>
+      <div id="tenant-guide-title" class="tenant-guide-title">请选择租户，点击此处</div>
+      <div id="tenant-guide-text" class="tenant-guide-description">请选择租户，只需要在第一次使用时进行选择。</div>
+      <div class="tenant-guide-footer"><button id="tenant-guide-close" type="button" class="tenant-guide-close">关闭</button></div>
+    </div>
+  </section>
+
+  <header class="topbar" hidden>
+    <a class="brand" href="/"><img src="/logo.svg" alt="系统徽标" width="28" height="28"><span id="brand-name">{{SITE_NAME}}</span></a>
+    <div class="topbar-actions">
+      <span id="whoami" class="whoami"></span>
+      <button id="settings" class="btn" type="button">设置</button>
+      <button id="logout" class="btn" type="button">退出登录</button>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <section id="panel" hidden>
+      <div class="toolbar">
+        <div class="toolbar-filters">
+          <input id="search" type="search" placeholder="搜索车牌、车主、标识或录入人" aria-label="搜索">
+          <select id="creator-filter" aria-label="按录入人筛选" hidden>
+            <option value="">全部录入人</option>
+          </select>
+        </div>
+        <div class="toolbar-actions">
+          <button id="import-open" class="btn" type="button">批量导入</button>
+          <button id="export-csv" class="btn" type="button">导出 CSV</button>
+          <button id="recycle-open" class="btn" type="button" hidden>回收站</button>
+          <button id="add" class="btn primary" type="button">新增车辆</button>
+        </div>
+      </div>
+      <div id="batch-bar" class="batch-bar" hidden>
+        <span id="batch-count" class="batch-count"></span>
+        <div class="batch-actions">
+          <button id="batch-print" class="btn small primary" type="button">拼版打印贴纸</button>
+          <button id="batch-export" class="btn small" type="button">导出所选 CSV</button>
+          <button id="batch-clear" class="btn small" type="button">取消选择</button>
+        </div>
+      </div>
+      <p id="notice" class="notice" role="status" hidden></p>
+      <div class="table-card">
+        <div class="list-header">
+          <span id="list-summary" class="list-summary"></span>
+          <div id="pagination" class="pagination" hidden>
+            <button id="page-prev" class="btn small" type="button">上一页</button>
+            <span id="page-info" class="page-info"></span>
+            <button id="page-next" class="btn small" type="button">下一页</button>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table class="table">
+            <thead>
+              <tr>
+                <th class="select-cell"><input id="select-all" type="checkbox" aria-label="全选当前页"></th>
+                <th>二维码</th>
+                <th>车牌号</th>
+                <th>车主</th>
+                <th>入网时间</th>
+                <th>标识</th>
+                <th id="creator-head" class="creator-cell" hidden>录入人</th>
+                <th class="actions">操作</th>
+              </tr>
+            </thead>
+            <tbody id="rows"></tbody>
+          </table>
+        </div>
+        <p id="empty" class="empty" hidden></p>
+      </div>
+    </section>
+  </main>
+
+  <dialog id="editor" class="dialog">
+    <form id="editor-form">
+      <h2 id="editor-title">新增车辆</h2>
+      <label>车牌号
+        <input id="plate" maxlength="16" autocomplete="off" required>
+        <span id="plate-dup-hint" class="field-warn" hidden></span>
+        <span class="field-error" data-field="plate" hidden></span>
+      </label>
+      <label>车主姓名
+        <input id="owner" maxlength="32" required>
+        <span class="field-error" data-field="owner" hidden></span>
+      </label>
+      <label>入网时间
+        <div class="input-with-action">
+          <input id="registeredAt" type="datetime-local" step="1" required>
+          <button type="button" class="btn small" id="fill-now">当前时间</button>
+        </div>
+        <span class="field-error" data-field="registeredAt" hidden></span>
+      </label>
+      <label id="token-field">标识
+        <input id="token" maxlength="32" pattern="[A-Za-z0-9_-]{1,32}" placeholder="留空自动生成">
+        <span class="field-error" data-field="token" hidden></span>
+      </label>
+      <label id="owner-admin-field" hidden>录入人
+        <select id="owner-admin"></select>
+        <span class="field-hint">超级管理员可将无主或已有车辆转交到指定账号名下。</span>
+        <span class="field-error" data-field="adminId" hidden></span>
+      </label>
+      <p id="editor-error" class="error" role="alert" hidden></p>
+      <div class="dialog-actions">
+        <button type="button" class="btn" data-close>取消</button>
+        <button type="submit" class="btn primary">保存</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="qr" class="dialog">
+    <h2 id="qr-title">二维码</h2>
+    <div id="qr-code" class="qr-code"></div>
+    <p id="qr-url" class="qr-url"></p>
+    <div class="qr-quick-actions">
+      <a id="qr-open" class="btn small" target="_blank" rel="noopener noreferrer">打开查询页</a>
+      <button type="button" class="btn small" id="qr-copy">复制链接</button>
+    </div>
+    <div class="dialog-actions">
+      <button type="button" class="btn" data-close>关闭</button>
+      <button type="button" class="btn" id="qr-sticker">制作贴纸</button>
+      <button type="button" class="btn primary" id="qr-download">下载图片</button>
+    </div>
+  </dialog>
+
+  <!-- 贴纸：底色默认是红的，可以换；左边二维码和编号，中间徽标和两行字。支持尺寸微调、方角出血与多张 A4 拼版打印 -->
+  <dialog id="sticker" class="dialog sticker-dialog">
+    <h2 id="sticker-title">贴纸</h2>
+    <div class="sticker-preview"><img id="sticker-image" alt="贴纸预览"></div>
+    <!-- 底色：现成的颜色圆点由 admin.js 按 sticker.js 里的清单生成；最后那个彩色圆环是自定义取色器 -->
+    <div class="sticker-colors">
+      <span>底色</span>
+      <div id="sticker-swatches" class="sticker-swatches" role="group" aria-label="现成的底色"></div>
+      <label class="sticker-custom" title="自定义底色"><input type="color" id="sticker-color" value="#f12726" aria-label="自定义底色"></label>
+    </div>
+    <div class="sticker-options">
+      <div class="sticker-option-group">
+        <span class="sticker-option-label">打印尺寸(mm)</span>
+        <input id="sticker-width" type="number" min="40" max="200" step="0.5" value="90" aria-label="贴纸宽度毫米">
+        <span>×</span>
+        <input id="sticker-height" type="number" min="15" max="100" step="0.5" value="33" aria-label="贴纸高度毫米">
+        <label class="inline-check"><input type="checkbox" id="sticker-lock-ratio" checked>锁定比例</label>
+      </div>
+      <div class="sticker-option-group">
+        <span class="sticker-option-label">打印份数</span>
+        <input id="sticker-copies" type="number" min="1" max="16" step="1" value="1" aria-label="打印份数">
+        <label class="inline-check"><input type="checkbox" id="sticker-bleed">方角满铺（防裁切露白）</label>
+        <label class="inline-check"><input type="checkbox" id="sticker-crop-marks" checked>拼版裁切框</label>
+      </div>
+    </div>
+    <p class="field-hint" id="sticker-hint"></p>
+    <div class="dialog-actions">
+      <button type="button" class="btn" data-close>关闭</button>
+      <button type="button" class="btn" id="sticker-download">保存图片</button>
+      <button type="button" class="btn primary" id="sticker-print">打印</button>
+    </div>
+  </dialog>
+  <div id="sticker-paper" class="sticker-print" hidden><img id="sticker-paper-image" alt="贴纸"></div>
+
+  <dialog id="confirm" class="dialog">
+    <h2 id="confirm-title">删除车辆</h2>
+    <p id="confirm-text"></p>
+    <div class="dialog-actions">
+      <button type="button" class="btn" data-close>取消</button>
+      <button type="button" class="btn danger" id="confirm-ok">删除</button>
+    </div>
+  </dialog>
+
+  <dialog id="settings-dialog" class="dialog settings-dialog">
+    <h2>设置</h2>
+    <div id="settings-tabs" class="tabs" role="tablist" hidden>
+      <button type="button" class="tab is-active" role="tab" data-tab="accounts" aria-selected="true">管理员账号</button>
+      <button type="button" class="tab" role="tab" data-tab="names" aria-selected="false">系统名称</button>
+      <button type="button" class="tab" role="tab" data-tab="credentials" aria-selected="false">我的账号密码</button>
+    </div>
+    <p id="settings-notice" class="dialog-notice" role="status" hidden></p>
+    <section id="accounts-section" class="settings-section" data-pane="accounts">
+      <h3>管理员账号</h3>
+      <div id="account-list" class="account-list"></div>
+      <form id="account-form">
+        <h4>新建账号</h4>
+        <label>账号
+          <input id="account-username" autocomplete="off" autocapitalize="off" spellcheck="false" required maxlength="32">
+          <span class="field-error" data-field="accountUsername" hidden></span>
+        </label>
+        <label>密码
+          <input id="account-password" type="password" autocomplete="new-password" required>
+          <span class="field-error" data-field="accountPassword" hidden></span>
+        </label>
+        <label>权限
+          <select id="account-role">
+            <option value="admin">管理员：只能管自己录的车牌</option>
+            <option value="superadmin">超级管理员：能看全部车牌、管所有账号</option>
+          </select>
+          <span class="field-error" data-field="accountRole" hidden></span>
+        </label>
+        <div class="dialog-actions">
+          <button type="submit" class="btn primary">新建账号</button>
+        </div>
+      </form>
+    </section>
+    <section id="names-section" class="settings-section" data-pane="names">
+      <h3>名称</h3>
+      <form id="name-form">
+        <label>单位名称
+          <input id="org-name" autocomplete="off" required>
+          <span class="field-hint">显示在登录页的标题上，写成「单位名称（车管系统）」。</span>
+          <span class="field-error" data-field="orgName" hidden></span>
+        </label>
+        <label>系统名称
+          <input id="site-name" autocomplete="off" required>
+          <span class="field-hint">显示在这个后台的标题和顶栏上。</span>
+          <span class="field-error" data-field="siteName" hidden></span>
+        </label>
+        <div class="dialog-actions">
+          <button type="submit" class="btn primary">保存名称</button>
+        </div>
+      </form>
+    </section>
+    <section id="credentials-section" class="settings-section" data-pane="credentials">
+      <h3>我的账号和密码</h3>
+      <form id="credentials-form">
+        <label>账号
+          <input id="admin-username" autocomplete="username" autocapitalize="off" spellcheck="false" required>
+          <span class="field-error" data-field="username" hidden></span>
+        </label>
+        <label>当前密码
+          <input id="current-password" type="password" autocomplete="current-password" required>
+          <span class="field-error" data-field="currentPassword" hidden></span>
+        </label>
+        <label>新密码
+          <input id="new-password" type="password" autocomplete="new-password">
+          <span class="field-error" data-field="newPassword" hidden></span>
+        </label>
+        <label>再输一遍新密码
+          <input id="new-password-2" type="password" autocomplete="new-password">
+          <span class="field-error" data-field="newPassword2" hidden></span>
+        </label>
+        <span class="field-hint" data-field-hint="password"></span>
+        <div class="dialog-actions">
+          <button type="submit" class="btn primary">保存</button>
+        </div>
+      </form>
+    </section>
+    <p id="settings-error" class="error" role="alert" hidden></p>
+    <div class="dialog-actions">
+      <button type="button" class="btn" data-close>关闭</button>
+    </div>
+  </dialog>
+
+  <dialog id="deleted-dialog" class="dialog wide-dialog">
+    <h2>回收站（近 30 天删除记录）</h2>
+    <p id="deleted-notice" class="dialog-notice" role="status" hidden></p>
+    <div id="deleted-list" class="deleted-list"></div>
+    <p id="deleted-empty" class="empty compact" hidden>回收站为空</p>
+    <div class="dialog-actions">
+      <button type="button" class="btn" data-close>关闭</button>
+    </div>
+  </dialog>
+
+  <dialog id="import-dialog" class="dialog wide-dialog">
+    <form id="import-form">
+      <h2>批量导入车辆</h2>
+      <p class="field-hint">支持 CSV 文件或每行一条粘贴，列顺序：<code>车牌号,车主姓名,入网时间(可留空),标识(可留空)</code>，单次最多 200 条。</p>
+      <label class="file-picker">从 CSV 文件读取
+        <input id="import-file" type="file" accept=".csv,text/csv,text/plain">
+      </label>
+      <label>导入内容
+        <textarea id="import-text" rows="7" placeholder="车牌号,车主姓名,入网时间,标识&#10;示例A12345,张三,2026-12-06 10:00:00,&#10;示例B00008,李四,,"></textarea>
+      </label>
+      <p id="import-summary" class="field-hint"></p>
+      <div id="import-result" class="import-result" hidden></div>
+      <div class="dialog-actions">
+        <button type="button" class="btn" data-close>关闭</button>
+        <button type="submit" class="btn primary" id="import-submit">开始导入</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script src="/vendor/qrcode.js"></script>
+  <script type="module" src="/admin.js"></script>
+</body>
+</html>
