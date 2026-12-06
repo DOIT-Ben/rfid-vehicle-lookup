@@ -20,7 +20,7 @@ const SEED = [
   { token: 'M2RD9P6L', plate: '京AKT2358', owner: '李海涛', registeredAt: '2026-03-18 09:27:41' },
 ];
 // 超级管理员登录后看到的全部车牌：旧记录没有人认领，录入人是 null
-const ALL = (vehicles) => vehicles.map((vehicle) => ({ ...vehicle, createdBy: null, url: `http://cards.example/#/mobile/rfidInfo?uuid=${vehicle.token}` }));
+const ALL = (vehicles) => vehicles.map((vehicle) => ({ ...vehicle, createdBy: null, disabled: false, url: `http://cards.example/#/mobile/rfidInfo?uuid=${vehicle.token}` }));
 const JSON_TYPE = { 'Content-Type': 'application/json' };
 const running = [];
 
@@ -234,6 +234,8 @@ test('未登录时管理接口一律 401', async () => {
   assert.equal((await call('POST', '/api/admin/vehicles', body)).status, 401);
   assert.equal((await call('PUT', '/api/admin/vehicles/7KQ2M4XA', body)).status, 401);
   assert.equal((await call('DELETE', '/api/admin/vehicles/7KQ2M4XA')).status, 401);
+  assert.equal((await call('PUT', '/api/admin/vehicles/7KQ2M4XA/status', { disabled: true })).status, 401);
+  assert.equal((await call('POST', '/api/admin/vehicles/batch-status', { tokens: ['7KQ2M4XA'], disabled: true })).status, 401);
   assert.equal((await call('POST', '/api/admin/credentials', { username: 'x', currentPassword: 'x', newPassword: 'yyyyyyyy' })).status, 401);
   assert.equal((await call('PUT', '/api/admin/settings', { siteName: '车管系统' })).status, 401);
   assert.equal((await call('GET', '/api/admin/vehicles', undefined, 'rvl_session=forged')).status, 401);
@@ -340,7 +342,7 @@ test('车牌号不限格式：京A、示例O、带间隔点的都能存，直接
   // 页面提交前已整理过，接口自己也会整理，直接调接口写的全角、小写照样能存成规范写法
   const ok = await call('POST', '/api/admin/vehicles', { ...body, plate: ' 京ａ　12345 ', token: 'PLATE004' }, cookie);
   assert.equal(ok.status, 201);
-  assert.deepEqual(await ok.json(), { token: 'PLATE004', plate: '京A12345', owner: '钱七', registeredAt: '2026-01-01 00:00:00', createdBy: 'admin', url: 'http://cards.example/#/mobile/rfidInfo?uuid=PLATE004' });
+  assert.deepEqual(await ok.json(), { token: 'PLATE004', plate: '京A12345', owner: '钱七', registeredAt: '2026-01-01 00:00:00', createdBy: 'admin', disabled: false, url: 'http://cards.example/#/mobile/rfidInfo?uuid=PLATE004' });
   // 只有空、超过 16 个字符、带控制字符才会被拦
   for (const plate of ['', 'X'.repeat(17), `京${String.fromCharCode(0)}A12345`]) {
     const res = await call('POST', '/api/admin/vehicles', { ...body, plate }, cookie);
@@ -364,7 +366,7 @@ test('编辑车辆后公开接口同步，改不存在的返回 404', async () =
   await call('POST', '/api/admin/vehicles', { ...body, token: 'EDIT0001' }, cookie);
   const res = await call('PUT', '/api/admin/vehicles/EDIT0001', { plate: '示例A00002', owner: '孙八', registeredAt: '2026-02-02 12:34:56' }, cookie);
   assert.equal(res.status, 200);
-  assert.deepEqual(await res.json(), { token: 'EDIT0001', plate: '示例A00002', owner: '孙八', registeredAt: '2026-02-02 12:34:56', createdBy: 'admin', url: 'http://cards.example/#/mobile/rfidInfo?uuid=EDIT0001' });
+  assert.deepEqual(await res.json(), { token: 'EDIT0001', plate: '示例A00002', owner: '孙八', registeredAt: '2026-02-02 12:34:56', createdBy: 'admin', disabled: false, url: 'http://cards.example/#/mobile/rfidInfo?uuid=EDIT0001' });
   assert.equal((await (await fetch(`${base}/api/vehicle?t=EDIT0001`)).json()).plate, '示例A00002');
   assert.equal((await call('PUT', '/api/admin/vehicles/NOPE0000', body, cookie)).status, 404);
   assert.equal((await call('PUT', '/api/admin/vehicles/EDIT0001', { plate: '', owner: '孙八', registeredAt: '2026-02-02 12:34:56' }, cookie)).status, 400);
@@ -1078,4 +1080,67 @@ test('静态资源 ETag 协商缓存（304）与跨站 Origin 写请求拦截（
   assert.equal((await fetch(`${app.base}/api/admin/vehicles/7KQ2M4XA`, { method: 'DELETE', headers: badOrigin })).status, 403);
   // 同源 Origin 放行
   assert.equal((await fetch(`${app.base}/api/admin/logout`, { method: 'POST', headers: { Origin: app.base, Cookie: cookie } })).status, 200);
+});
+
+test('车牌禁用与启用：禁用后扫码返回 404，启用后恢复扫码；支持单条、编辑态与批量切换且按权限隔离', async () => {
+  const app = await startApp();
+  const { cookie: superCookie } = await app.login();
+  const { cookie: adminCookie } = await addAdmin(app, 'op1');
+
+  // 未登录不可调状态接口；方法不对返 405
+  assert.equal((await app.call('PUT', '/api/admin/vehicles/7KQ2M4XA/status', { disabled: true })).status, 401);
+  assert.equal((await app.call('POST', '/api/admin/vehicles/batch-status', { tokens: ['7KQ2M4XA'], disabled: true })).status, 401);
+  assert.equal((await app.call('GET', '/api/admin/vehicles/7KQ2M4XA/status', undefined, superCookie)).status, 405);
+  assert.equal((await app.call('POST', '/api/admin/vehicles/7KQ2M4XA/status', { disabled: true }, superCookie)).status, 405);
+  assert.equal((await app.call('PUT', '/api/admin/vehicles/batch-status', { tokens: ['7KQ2M4XA'], disabled: true }, superCookie)).status, 405);
+
+  // 普通管理员录入两辆车（其中第二辆创建时直接设为禁用）
+  const c1 = await app.call('POST', '/api/admin/vehicles', { token: 'OP000001', plate: '京A80001', owner: '张三', registeredAt: '2026-06-01 08:00:00' }, adminCookie);
+  const c2 = await app.call('POST', '/api/admin/vehicles', { token: 'OP000002', plate: '京A80002', owner: '李四', registeredAt: '2026-06-01 09:00:00', disabled: true }, adminCookie);
+  assert.equal(c1.status, 201);
+  assert.equal(c2.status, 201);
+  assert.equal((await c1.json()).disabled, false);
+  assert.equal((await c2.json()).disabled, true);
+
+  // 正常车可扫码，禁用车扫码返回 404（不泄露任何信息）
+  assert.equal((await fetch(`${app.base}/api/vehicle?t=OP000001`)).status, 200);
+  assert.equal((await fetch(`${app.base}/api/vehicle?t=OP000002`)).status, 404);
+
+  // 普通管理员禁用自己的 OP000001 -> 扫码变 404；再启用 -> 扫码恢复 200
+  const dis = await app.call('PUT', '/api/admin/vehicles/OP000001/status', { disabled: true }, adminCookie);
+  assert.equal(dis.status, 200);
+  assert.equal((await dis.json()).disabled, true);
+  assert.equal((await fetch(`${app.base}/api/vehicle?t=OP000001`)).status, 404);
+
+  const ena = await app.call('PUT', '/api/admin/vehicles/OP000001/status', { disabled: false }, adminCookie);
+  assert.equal(ena.status, 200);
+  assert.equal((await ena.json()).disabled, false);
+  assert.equal((await fetch(`${app.base}/api/vehicle?t=OP000001`)).status, 200);
+
+  // 非布尔状态参数返回 400
+  assert.equal((await app.call('PUT', '/api/admin/vehicles/OP000001/status', { disabled: 'yes' }, adminCookie)).status, 400);
+  assert.equal((await app.call('POST', '/api/admin/vehicles/batch-status', { tokens: [], disabled: true }, adminCookie)).status, 400);
+
+  // 权限隔离：普通管理员不能禁用超级管理员/无主车辆 7KQ2M4XA（单条 404，批量跳过记入 notFound）
+  assert.equal((await app.call('PUT', '/api/admin/vehicles/7KQ2M4XA/status', { disabled: true }, adminCookie)).status, 404);
+  assert.equal((await fetch(`${app.base}/api/vehicle?t=7KQ2M4XA`)).status, 200);
+  const scopedBatch = await app.call('POST', '/api/admin/vehicles/batch-status', { tokens: ['OP000001', '7KQ2M4XA'], disabled: true }, adminCookie);
+  assert.equal(scopedBatch.status, 200);
+  const sbBody = await scopedBatch.json();
+  assert.deepEqual(sbBody.updated.map((v) => v.token), ['OP000001']);
+  assert.deepEqual(sbBody.notFound, ['7KQ2M4XA']);
+  assert.equal((await fetch(`${app.base}/api/vehicle?t=OP000001`)).status, 404);
+  assert.equal((await fetch(`${app.base}/api/vehicle?t=7KQ2M4XA`)).status, 200);
+
+  // 超级管理员可批量禁用和启用所有车牌（包括普通管理员录的）
+  const superDis = await app.call('POST', '/api/admin/vehicles/batch-status', { tokens: ['7KQ2M4XA', 'OP000001', 'OP000002'], disabled: true }, superCookie);
+  assert.equal(superDis.status, 200);
+  assert.equal((await superDis.json()).updated.length, 3);
+  assert.equal((await fetch(`${app.base}/api/vehicle?t=7KQ2M4XA`)).status, 404);
+
+  // 通过编辑接口 PUT 也能同时切回启用
+  const viaEdit = await app.call('PUT', '/api/admin/vehicles/7KQ2M4XA', { plate: '京ALM0107', owner: '付文山', registeredAt: '2026-04-02 14:41:56', disabled: false }, superCookie);
+  assert.equal(viaEdit.status, 200);
+  assert.equal((await viaEdit.json()).disabled, false);
+  assert.equal((await fetch(`${app.base}/api/vehicle?t=7KQ2M4XA`)).status, 200);
 });

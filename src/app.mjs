@@ -56,12 +56,14 @@ const WRITE_ROUTES = new Set([
   '/api/admin/logout',
   '/api/admin/vehicles',
   '/api/admin/vehicles/batch',
+  '/api/admin/vehicles/batch-status',
   '/api/admin/credentials',
   '/api/admin/settings',
   '/api/admin/accounts',
   '/api/admin/deleted',
 ]);
 const VEHICLE_ROUTE = /^\/api\/admin\/vehicles\/([A-Za-z0-9_-]{1,64})$/;
+const VEHICLE_STATUS_ROUTE = /^\/api\/admin\/vehicles\/([A-Za-z0-9_-]{1,64})\/status$/;
 const ACCOUNT_ROUTE = /^\/api\/admin\/accounts\/([1-9]\d{0,8})$/;
 const DELETED_ROUTE = /^\/api\/admin\/deleted\/([1-9]\d{0,8})$/;
 const DELETED_RESTORE_ROUTE = /^\/api\/admin\/deleted\/([1-9]\d{0,8})\/restore$/;
@@ -260,7 +262,7 @@ export function createApp({ store, auth, accounts, settings, publicBaseUrl = '',
     if (!verdict.allowed) throw new HttpError(429, 'rate_limited', {}, { 'Retry-After': String(verdict.retryAfterSec) });
     if (!token || token.length > MAX_TOKEN_LENGTH) throw new HttpError(400, 'missing_token');
     const vehicle = store.get(token);
-    if (!vehicle) throw new HttpError(404, 'not_found');
+    if (!vehicle || vehicle.disabled) throw new HttpError(404, 'not_found');
     return sendJson(res, 200, toPublicVehicle(vehicle));
   }
 
@@ -371,11 +373,14 @@ export function createApp({ store, auth, accounts, settings, publicBaseUrl = '',
     const wanted = String(body.token ?? '').trim();
     const token = wanted ? normalizeToken(wanted) : null;
     if (wanted && !token) throw new HttpError(400, 'invalid', { errors: { token: '标识只能用 1 到 32 位字母、数字、横杠或下划线' } });
+    if ('disabled' in body && body.disabled !== undefined && typeof body.disabled !== 'boolean') {
+      throw new HttpError(400, 'invalid', { errors: { disabled: '状态参数必须是布尔值' } });
+    }
     const { errors, value } = validateVehicle(body);
     if (!value) throw new HttpError(400, 'invalid', { errors });
     const finalToken = token ?? generateToken((candidate) => store.has(candidate));
     if (store.has(finalToken)) throw new HttpError(409, 'duplicate_token', { errors: { token: '这个标识已经被占用' } });
-    const vehicle = await store.add({ token: finalToken, ...value, adminId: account.id });
+    const vehicle = await store.add({ token: finalToken, ...value, adminId: account.id, disabled: Boolean(body.disabled) });
     return sendJson(res, 201, adminVehicle(req, vehicle));
   }
 
@@ -431,7 +436,46 @@ export function createApp({ store, auth, accounts, settings, publicBaseUrl = '',
         patch.adminId = ownerId;
       }
     }
+    if ('disabled' in body && body.disabled !== undefined) {
+      if (typeof body.disabled !== 'boolean') {
+        throw new HttpError(400, 'invalid', { errors: { disabled: '状态参数必须是布尔值' } });
+      }
+      patch.disabled = body.disabled;
+    }
     return sendJson(res, 200, adminVehicle(req, await store.update(token, patch)));
+  }
+
+  // 单个车牌禁用/启用：管理员只能操作自己录的车牌，超级管理员可操作全部
+  async function updateVehicleStatus(req, res, token, body, account) {
+    const current = store.find(token, scopeOf(account));
+    if (!current) throw new HttpError(404, 'not_found');
+    if (typeof body?.disabled !== 'boolean') {
+      throw new HttpError(400, 'invalid', { errors: { disabled: '状态参数必须是布尔值' } });
+    }
+    const updated = await store.setDisabled(token, body.disabled);
+    return sendJson(res, 200, adminVehicle(req, updated));
+  }
+
+  // 批量禁用/启用：只操作当前账号权限范围内的车牌，越权或不存在的记入 notFound
+  async function batchUpdateVehicleStatus(req, res, body, account) {
+    if (typeof body?.disabled !== 'boolean') {
+      throw new HttpError(400, 'invalid', { message: '状态参数必须是布尔值' });
+    }
+    const raw = body?.tokens;
+    if (!Array.isArray(raw) || raw.length === 0) {
+      throw new HttpError(400, 'invalid', { message: '请先选择要操作的车辆' });
+    }
+    if (raw.length > BATCH_MAX_ITEMS) {
+      throw new HttpError(400, 'invalid', { message: `单次最多操作 ${BATCH_MAX_ITEMS} 辆车` });
+    }
+    const tokens = [...new Set(raw.map((item) => String(item ?? '').trim()).filter(Boolean))];
+    if (!tokens.length) throw new HttpError(400, 'invalid', { message: '请提供有效的车辆标识' });
+    const { updated, notFound } = store.setDisabledBatch(tokens, body.disabled, scopeOf(account));
+    return sendJson(res, 200, {
+      disabled: body.disabled,
+      updated: updated.map((vehicle) => adminVehicle(req, vehicle)),
+      notFound,
+    });
   }
 
   // 管账号（只有超级管理员）：列表、新建、改账号名/密码/权限、删除。他录的车牌不跟着删，只有超级管理员能看到
@@ -533,7 +577,7 @@ export function createApp({ store, auth, accounts, settings, publicBaseUrl = '',
       if (!file[0].endsWith('.html')) return sendStaticAsset(req, res, content, file[1]);
       return send(res, 200, content, file[1]);
     }
-    if (WRITE_ROUTES.has(pathname) || VEHICLE_ROUTE.test(pathname) || ACCOUNT_ROUTE.test(pathname) || DELETED_ROUTE.test(pathname) || DELETED_RESTORE_ROUTE.test(pathname)) {
+    if (WRITE_ROUTES.has(pathname) || VEHICLE_ROUTE.test(pathname) || VEHICLE_STATUS_ROUTE.test(pathname) || ACCOUNT_ROUTE.test(pathname) || DELETED_ROUTE.test(pathname) || DELETED_RESTORE_ROUTE.test(pathname)) {
       throw methodNotAllowed('POST');
     }
     throw new HttpError(404, 'not_found');
@@ -543,6 +587,7 @@ export function createApp({ store, auth, accounts, settings, publicBaseUrl = '',
     requireSameOrigin(req);
     const { pathname } = url;
     const vehicleRoute = VEHICLE_ROUTE.exec(pathname);
+    const vehicleStatusRoute = VEHICLE_STATUS_ROUTE.exec(pathname);
     const accountRoute = ACCOUNT_ROUTE.exec(pathname);
     const deletedRoute = DELETED_ROUTE.exec(pathname);
     const deletedRestoreRoute = DELETED_RESTORE_ROUTE.exec(pathname);
@@ -555,7 +600,9 @@ export function createApp({ store, auth, accounts, settings, publicBaseUrl = '',
     if (pathname === '/api/admin/credentials' && req.method !== 'POST') throw methodNotAllowed('POST');
     if (pathname === '/api/admin/settings' && req.method !== 'PUT') throw methodNotAllowed('GET, PUT');
     if (pathname === '/api/admin/vehicles/batch' && req.method !== 'POST') throw methodNotAllowed('POST');
-    if (!WRITE_ROUTES.has(pathname) && !vehicleRoute && !accountRoute && !deletedRoute && !deletedRestoreRoute) throw new HttpError(404, 'not_found');
+    if (pathname === '/api/admin/vehicles/batch-status' && req.method !== 'POST') throw methodNotAllowed('POST');
+    if (vehicleStatusRoute && req.method !== 'PUT') throw methodNotAllowed('PUT');
+    if (!WRITE_ROUTES.has(pathname) && !vehicleRoute && !vehicleStatusRoute && !accountRoute && !deletedRoute && !deletedRestoreRoute) throw new HttpError(404, 'not_found');
 
     if (pathname === '/api/admin/login') {
       if (req.method !== 'POST') throw methodNotAllowed('POST');
@@ -573,6 +620,8 @@ export function createApp({ store, auth, accounts, settings, publicBaseUrl = '',
     if (pathname === '/api/admin/accounts' || accountRoute) return handleAccounts(req, res, url, account);
     if (deletedRoute || deletedRestoreRoute) return handleDeleted(req, res, url, account);
     if (pathname === '/api/admin/vehicles/batch') return batchCreateVehicles(req, res, await readJson(req, BATCH_BODY_LIMIT), account);
+    if (pathname === '/api/admin/vehicles/batch-status') return batchUpdateVehicleStatus(req, res, await readJson(req), account);
+    if (vehicleStatusRoute) return updateVehicleStatus(req, res, vehicleStatusRoute[1], await readJson(req), account);
     if (vehicleRoute) {
       if (req.method === 'PUT') return updateVehicle(req, res, vehicleRoute[1], await readJson(req), account);
       if (req.method === 'DELETE') {

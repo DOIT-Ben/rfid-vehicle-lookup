@@ -103,6 +103,8 @@
       <div id="batch-bar" class="batch-bar" hidden>
         <span id="batch-count" class="batch-count"></span>
         <div class="batch-actions">
+          <button id="batch-disable" class="btn small warn" type="button">批量禁用</button>
+          <button id="batch-enable" class="btn small success" type="button">批量启用</button>
           <button id="batch-print" class="btn small primary" type="button">拼版打印贴纸</button>
           <button id="batch-export" class="btn small" type="button">导出所选 CSV</button>
           <button id="batch-clear" class="btn small" type="button">取消选择</button>
@@ -111,7 +113,14 @@
       <p id="notice" class="notice" role="status" hidden></p>
       <div class="table-card">
         <div class="list-header">
-          <span id="list-summary" class="list-summary"></span>
+          <div class="list-header-left">
+            <div id="status-filter" class="status-tabs" role="tablist" aria-label="按状态筛选">
+              <button type="button" class="status-tab is-active" role="tab" data-status="all" aria-selected="true">全部 <span class="status-count" data-count="all">0</span></button>
+              <button type="button" class="status-tab" role="tab" data-status="active" aria-selected="false">正常 <span class="status-count" data-count="active">0</span></button>
+              <button type="button" class="status-tab" role="tab" data-status="disabled" aria-selected="false">已禁用 <span class="status-count" data-count="disabled">0</span></button>
+            </div>
+            <span id="list-summary" class="list-summary"></span>
+          </div>
           <div id="pagination" class="pagination" hidden>
             <button id="page-prev" class="btn small" type="button">上一页</button>
             <span id="page-info" class="page-info"></span>
@@ -125,6 +134,7 @@
                 <th class="select-cell"><input id="select-all" type="checkbox" aria-label="全选当前页"></th>
                 <th>二维码</th>
                 <th>车牌号</th>
+                <th>状态</th>
                 <th>车主</th>
                 <th>入网时间</th>
                 <th>标识</th>
@@ -168,6 +178,10 @@
         <span class="field-hint">超级管理员可将无主或已有车辆转交到指定账号名下。</span>
         <span class="field-error" data-field="adminId" hidden></span>
       </label>
+      <label id="disabled-field" class="inline-field">
+        <input id="vehicle-disabled" type="checkbox">
+        <span>禁用该车牌（禁用后扫码将查不到车辆）</span>
+      </label>
       <p id="editor-error" class="error" role="alert" hidden></p>
       <div class="dialog-actions">
         <button type="button" class="btn" data-close>取消</button>
@@ -178,6 +192,10 @@
 
   <dialog id="qr" class="dialog">
     <h2 id="qr-title">二维码</h2>
+    <div id="qr-disabled-banner" class="qr-disabled-banner" hidden>
+      <span>该车牌当前已禁用，扫码将无法查询</span>
+      <button type="button" class="btn small success" id="qr-enable-now">立即启用</button>
+    </div>
     <div id="qr-code" class="qr-code"></div>
     <p id="qr-url" class="qr-url"></p>
     <div class="qr-quick-actions">

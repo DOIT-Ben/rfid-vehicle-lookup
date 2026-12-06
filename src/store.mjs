@@ -4,9 +4,9 @@ import { stamp, transaction } from './db.mjs';
 
 // created_at 是录入时间，只在数据库里留着备查，接口不输出；created_by 是录入人的账号名，没人认领的旧记录是 null
 // 每次读都顺带查到录入人的账号名（录入人被删掉后是 null）
-const SELECT = `SELECT v.token, v.plate, v.owner, v.registered_at, v.admin_id, a.username AS created_by
+const SELECT = `SELECT v.token, v.plate, v.owner, v.registered_at, v.admin_id, v.disabled, a.username AS created_by
   FROM vehicles v LEFT JOIN admins a ON a.id = v.admin_id`;
-const toVehicle = (row) => (row ? { token: row.token, plate: row.plate, owner: row.owner, registeredAt: row.registered_at, adminId: row.admin_id, createdBy: row.created_by } : undefined);
+const toVehicle = (row) => (row ? { token: row.token, plate: row.plate, owner: row.owner, registeredAt: row.registered_at, adminId: row.admin_id, createdBy: row.created_by, disabled: Boolean(row.disabled) } : undefined);
 const toDeleted = (row) => ({
   id: row.id,
   token: row.token,
@@ -45,19 +45,48 @@ export function createStore(db) {
       return counts;
     },
     async add(vehicle) {
-      db.prepare('INSERT INTO vehicles (token, plate, owner, registered_at, created_at, admin_id) VALUES (?, ?, ?, ?, ?, ?)').run(vehicle.token, vehicle.plate, vehicle.owner, vehicle.registeredAt, stamp(), vehicle.adminId ?? null);
+      db.prepare('INSERT INTO vehicles (token, plate, owner, registered_at, created_at, admin_id, disabled) VALUES (?, ?, ?, ?, ?, ?, ?)')
+        .run(vehicle.token, vehicle.plate, vehicle.owner, vehicle.registeredAt, stamp(), vehicle.adminId ?? null, vehicle.disabled ? 1 : 0);
       return toVehicle(byToken.get(vehicle.token));
     },
     async update(token, patch) {
       if (!exists.get(token)) throw new Error(`没有标识为 ${token} 的车辆`);
+      const sets = ['plate = ?', 'owner = ?', 'registered_at = ?'];
+      const args = [patch.plate, patch.owner, patch.registeredAt];
       if ('adminId' in patch) {
-        db.prepare('UPDATE vehicles SET plate = ?, owner = ?, registered_at = ?, admin_id = ? WHERE token = ?')
-          .run(patch.plate, patch.owner, patch.registeredAt, patch.adminId ?? null, token);
-      } else {
-        db.prepare('UPDATE vehicles SET plate = ?, owner = ?, registered_at = ? WHERE token = ?')
-          .run(patch.plate, patch.owner, patch.registeredAt, token);
+        sets.push('admin_id = ?');
+        args.push(patch.adminId ?? null);
       }
+      if ('disabled' in patch) {
+        sets.push('disabled = ?');
+        args.push(patch.disabled ? 1 : 0);
+      }
+      args.push(token);
+      db.prepare(`UPDATE vehicles SET ${sets.join(', ')} WHERE token = ?`).run(...args);
       return toVehicle(byToken.get(token));
+    },
+    async setDisabled(token, disabled) {
+      if (!exists.get(token)) throw new Error(`没有标识为 ${token} 的车辆`);
+      db.prepare('UPDATE vehicles SET disabled = ? WHERE token = ?').run(disabled ? 1 : 0, token);
+      return toVehicle(byToken.get(token));
+    },
+    setDisabledBatch(tokens, disabled, scope = {}) {
+      return transaction(db, () => {
+        const updated = [];
+        const notFound = [];
+        const flag = disabled ? 1 : 0;
+        const stmt = db.prepare('UPDATE vehicles SET disabled = ? WHERE token = ?');
+        for (const token of tokens) {
+          const hit = scope.adminId === undefined ? byToken.get(token) : own.get(token, scope.adminId);
+          if (!hit) {
+            notFound.push(token);
+            continue;
+          }
+          stmt.run(flag, token);
+          updated.push(toVehicle(byToken.get(token)));
+        }
+        return { updated, notFound };
+      });
     },
     async remove(token) {
       // 删除的记录由触发器搬到留底表

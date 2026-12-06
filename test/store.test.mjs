@@ -30,7 +30,7 @@ const one = { token: 'AAAAAAAA', plate: '京A00001', owner: '钱七', registered
 const two = { token: 'BBBBBBBB', plate: '京A00002', owner: '孙八', registeredAt: '2026-02-02 12:34:56' };
 const three = { ...one, token: 'CCCCCCCC', plate: '京A00003' };
 // 没人认领的记录：读出来时录入人的编号和账号名都是 null
-const unowned = (vehicle) => ({ ...vehicle, adminId: null, createdBy: null });
+const unowned = (vehicle) => ({ ...vehicle, adminId: null, createdBy: null, disabled: false });
 
 test('空数据库里列表为空；新增后能查到，列表按录入的先后排', async () => {
   const { db } = await fresh('add');
@@ -46,7 +46,7 @@ test('空数据库里列表为空；新增后能查到，列表按录入的先�
   const row = db.prepare('SELECT created_at, admin_id FROM vehicles WHERE token = ?').get('AAAAAAAA');
   assert.match(row.created_at, /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/);
   assert.equal(row.admin_id, null);
-  assert.deepEqual(Object.keys(store.get('AAAAAAAA')), ['token', 'plate', 'owner', 'registeredAt', 'adminId', 'createdBy']);
+  assert.deepEqual(Object.keys(store.get('AAAAAAAA')), ['token', 'plate', 'owner', 'registeredAt', 'adminId', 'createdBy', 'disabled']);
 });
 
 test('改和删都以标识为准，查不到时改会报错、删无效果；改不动录入顺序', async () => {
@@ -110,7 +110,7 @@ test('按录入人分范围：管理员只看自己录的，别人录的和无�
   const lisi = { adminId: 2 };
   assert.deepEqual(store.list(zhangsan).map((vehicle) => vehicle.token), ['AAAAAAAA']);
   assert.deepEqual(store.list(lisi).map((vehicle) => vehicle.token), ['BBBBBBBB']);
-  assert.deepEqual(store.list(), [{ ...one, adminId: 1, createdBy: 'zhangsan' }, { ...two, adminId: 2, createdBy: 'lisi' }, unowned(three)]);
+  assert.deepEqual(store.list(), [{ ...one, adminId: 1, createdBy: 'zhangsan', disabled: false }, { ...two, adminId: 2, createdBy: 'lisi', disabled: false }, unowned(three)]);
   assert.equal(store.find('AAAAAAAA', zhangsan)?.token, 'AAAAAAAA');
   assert.equal(store.find('BBBBBBBB', zhangsan), undefined, '别人录的不在他的范围里');
   assert.equal(store.find('CCCCCCCC', zhangsan), undefined, '没人认领的记录管理员看不到');
@@ -123,4 +123,32 @@ test('按录入人分范围：管理员只看自己录的，别人录的和无�
   assert.deepEqual([...store.countByAdmin()], [[2, 1]]);
   // 录入人的编号必须存在
   await assert.rejects(store.add({ ...one, token: 'ZZZZZZZZ', adminId: 99 }), /FOREIGN KEY/);
+});
+
+test('车牌禁用与启用：单条切换、批量切换且受录入人范围约束', async () => {
+  const { db } = await fresh('disabled');
+  const store = createStore(db);
+  const now = stamp();
+  const addAdmin = db.prepare("INSERT INTO admins (username, password_hash, role, created_at, updated_at) VALUES (?, 'hash', 'admin', ?, ?)");
+  addAdmin.run('a1', now, now);
+  addAdmin.run('a2', now, now);
+  await store.add({ ...one, adminId: 1 });
+  await store.add({ ...two, adminId: 2 });
+  await store.add({ ...three, disabled: true });
+  assert.equal(store.get('AAAAAAAA').disabled, false);
+  assert.equal(store.get('CCCCCCCC').disabled, true);
+  assert.equal((await store.setDisabled('AAAAAAAA', true)).disabled, true);
+  assert.equal((await store.setDisabled('AAAAAAAA', false)).disabled, false);
+  await assert.rejects(store.setDisabled('NOPE0000', true), /NOPE0000/);
+  // 普通管理员批量禁用只能改自己的，别人和无主记入 notFound
+  const scoped = store.setDisabledBatch(['AAAAAAAA', 'BBBBBBBB', 'CCCCCCCC'], true, { adminId: 1 });
+  assert.deepEqual(scoped.updated.map((v) => v.token), ['AAAAAAAA']);
+  assert.deepEqual(scoped.notFound, ['BBBBBBBB', 'CCCCCCCC']);
+  assert.equal(store.get('AAAAAAAA').disabled, true);
+  assert.equal(store.get('BBBBBBBB').disabled, false);
+  // 超级管理员不传范围可批量全部启用
+  const allOn = store.setDisabledBatch(['AAAAAAAA', 'BBBBBBBB', 'CCCCCCCC'], false);
+  assert.deepEqual(allOn.updated.map((v) => v.token), ['AAAAAAAA', 'BBBBBBBB', 'CCCCCCCC']);
+  assert.deepEqual(allOn.notFound, []);
+  assert.equal(store.list().every((v) => v.disabled === false), true);
 });

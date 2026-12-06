@@ -249,7 +249,7 @@ test('第 1 版的数据库升级到第 2 版：原来的管理员升成超级�
   assert.deepEqual(store.list().map((vehicle) => [vehicle.token, vehicle.createdBy]), [['AAAAAAAA', null], ['BBBBBBBB', 'zhangsan']]);
   // 录入人删掉后车牌留着，回到没人认领
   accounts.remove(made.id);
-  assert.deepEqual(store.get('BBBBBBBB'), { token: 'BBBBBBBB', plate: '京A00002', owner: '孙八', registeredAt: '2026-02-02 12:34:56', adminId: null, createdBy: null });
+  assert.deepEqual(store.get('BBBBBBBB'), { token: 'BBBBBBBB', plate: '京A00002', owner: '孙八', registeredAt: '2026-02-02 12:34:56', adminId: null, createdBy: null, disabled: false });
   // 再打开一次：已经是最新版，不再动
   await openDatabase(paths.db).then((again) => again.close());
   assert.equal(db.prepare('PRAGMA user_version').get().user_version, SCHEMA_VERSION);
@@ -311,4 +311,27 @@ test('会话持久化到 SQLite：只存哈希、重启后仍有效、改密或�
   await openDatabase(paths.db).then((again) => again.close());
   assert.equal(db.prepare('SELECT count(*) AS n FROM sessions').get().n, 0);
   assert.equal(auth2.verify(sid3), null);
+});
+
+test('第 3 版数据库升级到第 4 版：已有车辆自动默认为启用（disabled = 0），非法状态值被约束拦截', async () => {
+  const paths = await fresh('upgrade-v4');
+  const old = new DatabaseSync(paths.db);
+  old.exec(`
+    CREATE TABLE vehicles (
+      token TEXT PRIMARY KEY, plate TEXT NOT NULL, owner TEXT NOT NULL, registered_at TEXT NOT NULL, created_at TEXT NOT NULL, admin_id INTEGER
+    );
+    CREATE TABLE vehicles_deleted (
+      token TEXT NOT NULL, plate TEXT NOT NULL, owner TEXT NOT NULL, registered_at TEXT NOT NULL, created_at TEXT NOT NULL, deleted_at TEXT NOT NULL
+    );
+    CREATE TABLE admins (id INTEGER PRIMARY KEY, username TEXT NOT NULL UNIQUE, password_hash TEXT NOT NULL, role TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+    CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+    CREATE TABLE sessions (token_hash TEXT PRIMARY KEY, account_id INTEGER NOT NULL, password_hash TEXT NOT NULL, role TEXT NOT NULL, expires_at INTEGER NOT NULL);
+  `);
+  old.prepare("INSERT INTO vehicles VALUES ('AAAAAAAA', '京A00001', '钱七', '2026-01-01 00:00:00', ?, NULL)").run(stamp());
+  old.exec('PRAGMA user_version = 3');
+  old.close();
+  const db = await openTracked(paths.db);
+  assert.equal(db.prepare('PRAGMA user_version').get().user_version, SCHEMA_VERSION);
+  assert.equal(createStore(db).get('AAAAAAAA').disabled, false);
+  assert.throws(() => db.prepare("UPDATE vehicles SET disabled = 2 WHERE token = 'AAAAAAAA'").run(), /CHECK/);
 });

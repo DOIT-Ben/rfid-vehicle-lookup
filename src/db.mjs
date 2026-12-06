@@ -3,7 +3,7 @@ import { chmodSync, mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { DatabaseSync, backup } from 'node:sqlite';
 
-export const SCHEMA_VERSION = 3;
+export const SCHEMA_VERSION = 4;
 // 删除的车辆在留底表里保留这么多天，过期条目在下次启动时清掉
 export const DELETED_KEEP_DAYS = 30;
 // 时间一律记北京时间：服务器可能按别的时区设置，数据库里的时间不跟着变
@@ -74,6 +74,11 @@ const MIGRATIONS = [
     );
     CREATE INDEX sessions_account ON sessions (account_id);
     CREATE INDEX sessions_expires ON sessions (expires_at);
+  `),
+  // 第 4 版：车牌支持禁用/启用（disabled = 0 正常可扫码，1 已禁用、公开扫码接口按查不到处理）
+  (db) => db.exec(`
+    ALTER TABLE vehicles ADD COLUMN disabled INTEGER NOT NULL DEFAULT 0 CHECK (disabled IN (0, 1));
+    CREATE INDEX vehicles_disabled ON vehicles (disabled);
   `),
 ];
 

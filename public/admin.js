@@ -12,6 +12,7 @@ const state = {
   selected: new Set(),
   page: 1,
   creatorFilter: '',
+  statusFilter: 'all',
   session: null,
   isSuper: false,
   editing: null,
@@ -235,13 +236,20 @@ function cell(...children) {
   return td;
 }
 
-function actionButton(text, onClick) {
+function actionButton(text, onClick, extraClass = '') {
   const button = document.createElement('button');
   button.type = 'button';
-  button.className = 'btn small';
+  button.className = extraClass ? `btn small ${extraClass}` : 'btn small';
   button.textContent = text;
   button.addEventListener('click', onClick);
   return button;
+}
+
+function statusBadge(disabled, extraClass = '') {
+  const span = document.createElement('span');
+  span.className = `status-badge ${disabled ? 'is-disabled' : 'is-active'}${extraClass ? ` ${extraClass}` : ''}`;
+  span.textContent = disabled ? '已禁用' : '正常';
+  return span;
 }
 
 function updateCreatorFilterOptions() {
@@ -262,16 +270,79 @@ function updateCreatorFilterOptions() {
   state.creatorFilter = select.value;
 }
 
-function filteredVehicles() {
+function baseFilteredVehicles() {
   const keyword = $('search').value.trim().toLowerCase();
   const creator = state.isSuper ? state.creatorFilter : '';
   return state.vehicles.filter((vehicle) => {
     if (creator === '__unowned__' && vehicle.createdBy !== null) return false;
     if (creator && creator !== '__unowned__' && vehicle.createdBy !== creator) return false;
     if (!keyword) return true;
-    return [vehicle.plate, vehicle.owner, vehicle.registeredAt, vehicle.token, vehicle.createdBy]
+    return [vehicle.plate, vehicle.owner, vehicle.registeredAt, vehicle.token, vehicle.createdBy, vehicle.disabled ? '已禁用' : '正常']
       .some((field) => String(field ?? '').toLowerCase().includes(keyword));
   });
+}
+
+function filteredVehicles() {
+  const list = baseFilteredVehicles();
+  if (state.statusFilter === 'active') return list.filter((v) => !v.disabled);
+  if (state.statusFilter === 'disabled') return list.filter((v) => v.disabled);
+  return list;
+}
+
+function updateStatusCounts(baseList) {
+  let disabledCount = 0;
+  for (const v of baseList) if (v.disabled) disabledCount += 1;
+  const activeCount = baseList.length - disabledCount;
+  const counts = { all: baseList.length, active: activeCount, disabled: disabledCount };
+  for (const btn of $('status-filter').querySelectorAll('[data-status]')) {
+    const key = btn.dataset.status;
+    const selected = key === state.statusFilter;
+    btn.classList.toggle('is-active', selected);
+    btn.setAttribute('aria-selected', String(selected));
+    const badge = btn.querySelector('[data-count]');
+    if (badge) badge.textContent = String(counts[key] ?? 0);
+  }
+}
+
+async function toggleVehicleStatus(vehicle, button) {
+  const nextDisabled = !vehicle.disabled;
+  if (button) button.disabled = true;
+  try {
+    const updated = await request('PUT', `/api/admin/vehicles/${vehicle.token}/status`, { disabled: nextDisabled });
+    flash(updated.disabled
+      ? `已禁用 ${updated.plate}（扫码将查不到该车）`
+      : `已启用 ${updated.plate}（已恢复扫码查询）`);
+    await refresh();
+    if ($('qr').open && state.qr?.token === updated.token) {
+      const fresh = state.vehicles.find((v) => v.token === updated.token) ?? updated;
+      openQr(fresh);
+    }
+  } catch (err) {
+    flash(messageFor(err, '切换状态失败，请稍后重试'), true);
+  } finally {
+    if (button) button.disabled = false;
+  }
+}
+
+async function batchSetDisabled(disabled) {
+  const tokens = state.vehicles.filter((v) => state.selected.has(v.token)).map((v) => v.token);
+  if (!tokens.length) return;
+  const disBtn = $('batch-disable');
+  const enBtn = $('batch-enable');
+  disBtn.disabled = true;
+  enBtn.disabled = true;
+  try {
+    const res = await request('POST', '/api/admin/vehicles/batch-status', { tokens, disabled });
+    flash(disabled
+      ? `已批量禁用 ${res.updated.length} 辆车（禁用后扫码查不到）`
+      : `已批量启用 ${res.updated.length} 辆车（已恢复扫码查询）`);
+    await refresh();
+  } catch (err) {
+    flash(messageFor(err, '批量切换状态失败，请稍后重试'), true);
+  } finally {
+    disBtn.disabled = false;
+    enBtn.disabled = false;
+  }
 }
 
 function updateBatchBar() {
@@ -282,6 +353,7 @@ function updateBatchBar() {
 
 function rowFor(vehicle) {
   const tr = document.createElement('tr');
+  tr.classList.toggle('is-disabled', Boolean(vehicle.disabled));
   const check = document.createElement('input');
   check.type = 'checkbox';
   check.checked = state.selected.has(vehicle.token);
@@ -306,12 +378,18 @@ function rowFor(vehicle) {
 
   const plateMain = document.createElement('div');
   plateMain.className = 'plate-main';
-  plateMain.textContent = vehicle.plate;
+  const plateText = document.createElement('span');
+  plateText.className = 'plate-text';
+  plateText.textContent = vehicle.plate;
+  plateMain.append(plateText, statusBadge(vehicle.disabled, 'plate-mobile-badge'));
   const mobileMeta = document.createElement('div');
   mobileMeta.className = 'mobile-meta';
   mobileMeta.textContent = state.isSuper ? `编号 ${vehicle.token} · 录入 ${vehicle.createdBy ?? '—'}` : `编号 ${vehicle.token}`;
   const plateCell = cell(plateMain, mobileMeta);
   plateCell.className = 'plate-cell';
+
+  const statusCell = cell(statusBadge(vehicle.disabled));
+  statusCell.className = 'status-cell';
 
   const ownerCell = cell(vehicle.owner);
   ownerCell.className = 'owner-cell';
@@ -324,14 +402,20 @@ function rowFor(vehicle) {
   creator.className = 'creator-cell';
   creator.hidden = !state.isSuper;
 
+  const toggleBtn = actionButton(
+    vehicle.disabled ? '启用' : '禁用',
+    (event) => toggleVehicleStatus(vehicle, event.currentTarget),
+    vehicle.disabled ? 'success' : 'warn',
+  );
   const actions = cell(
+    toggleBtn,
     actionButton('贴纸', () => openSticker(vehicle)),
     actionButton('编辑', () => openEditor(vehicle)),
     actionButton('删除', () => askDelete(vehicle)),
   );
   actions.className = 'actions';
 
-  tr.append(selCell, qrCell, plateCell, ownerCell, timeCell, tokenCell, creator, actions);
+  tr.append(selCell, qrCell, plateCell, statusCell, ownerCell, timeCell, tokenCell, creator, actions);
   return tr;
 }
 
@@ -349,6 +433,8 @@ function syncSelectAll() {
 }
 
 function render() {
+  const baseMatches = baseFilteredVehicles();
+  updateStatusCounts(baseMatches);
   const matches = filteredVehicles();
   const totalPages = Math.max(1, Math.ceil(matches.length / PAGE_SIZE));
   if (state.page > totalPages) state.page = totalPages;
@@ -358,17 +444,17 @@ function render() {
 
   $('rows').replaceChildren(...pageItems.map(rowFor));
   const keyword = $('search').value.trim();
-  const filtered = Boolean(keyword || state.creatorFilter);
+  const filtered = Boolean(keyword || state.creatorFilter || state.statusFilter !== 'all');
   $('list-summary').textContent = filtered
-    ? `共 ${state.vehicles.length} 辆车，当前匹配 ${matches.length} 辆`
-    : `共 ${state.vehicles.length} 辆车`;
+    ? `当前显示 ${matches.length} / ${state.vehicles.length} 辆`
+    : `共 ${state.vehicles.length} 辆`;
   $('pagination').hidden = totalPages <= 1;
   $('page-info').textContent = `${state.page} / ${totalPages}`;
   $('page-prev').disabled = state.page <= 1;
   $('page-next').disabled = state.page >= totalPages;
 
   const empty = state.vehicles.length
-    ? (matches.length ? '' : '没有匹配的车辆')
+    ? (matches.length ? '' : (state.statusFilter === 'disabled' ? '当前没有已禁用的车辆' : '没有匹配的车辆'))
     : state.isSuper ? '还没有车辆' : '你还没有录入车辆，点「新增车辆」开始';
   setText('empty', empty);
   updateBatchBar();
@@ -451,6 +537,7 @@ async function openEditor(vehicle) {
   $('token').value = '';
   // 标识就是二维码里编的那串字符、贴纸上二维码下面的编号，印出去以后改不了，所以编辑时不给改
   $('token-field').hidden = Boolean(vehicle);
+  $('vehicle-disabled').checked = Boolean(vehicle?.disabled);
   showFieldErrors();
   setText('editor-error', '');
   checkDuplicatePlate();
@@ -462,11 +549,12 @@ async function openEditor(vehicle) {
 function openQr(vehicle) {
   state.qr = vehicle;
   $('qr-title').textContent = vehicle.plate;
+  $('qr-disabled-banner').hidden = !vehicle.disabled;
   $('qr-code').replaceChildren(svgFor(vehicle.url, 4));
   $('qr-url').textContent = vehicle.url;
   $('qr-open').href = vehicle.url;
   $('qr-copy').textContent = '复制链接';
-  $('qr').showModal();
+  if (!$('qr').open) $('qr').showModal();
 }
 
 // 确认框：标题、要强调的名字、后面的说明，以及点了确认之后要做的事
@@ -649,11 +737,11 @@ function exportCsv(list) {
     return /[",\r\n]/.test(s) ? `"${s.replaceAll('"', '""')}"` : s;
   };
   const header = state.isSuper
-    ? ['车牌号', '车主姓名', '入网时间', '标识', '录入人', '查询链接']
-    : ['车牌号', '车主姓名', '入网时间', '标识', '查询链接'];
+    ? ['车牌号', '状态', '车主姓名', '入网时间', '标识', '录入人', '查询链接']
+    : ['车牌号', '状态', '车主姓名', '入网时间', '标识', '查询链接'];
   const rows = list.map((v) => (state.isSuper
-    ? [v.plate, v.owner, v.registeredAt, v.token, v.createdBy ?? '', v.url]
-    : [v.plate, v.owner, v.registeredAt, v.token, v.url]));
+    ? [v.plate, v.disabled ? '已禁用' : '正常', v.owner, v.registeredAt, v.token, v.createdBy ?? '', v.url]
+    : [v.plate, v.disabled ? '已禁用' : '正常', v.owner, v.registeredAt, v.token, v.url]));
   const csv = '\uFEFF' + [header, ...rows].map((cols) => cols.map(escapeCsv).join(',')).join('\r\n');
   const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
   const stamp = localNowInputValue().replace(/[:T]/g, '-').slice(0, 16);
@@ -1190,6 +1278,18 @@ $('creator-filter').addEventListener('change', (event) => {
   state.page = 1;
   render();
 });
+$('status-filter').addEventListener('click', (event) => {
+  const btn = event.target.closest('[data-status]');
+  if (!btn) return;
+  state.statusFilter = btn.dataset.status;
+  state.page = 1;
+  render();
+});
+$('batch-disable').addEventListener('click', () => batchSetDisabled(true));
+$('batch-enable').addEventListener('click', () => batchSetDisabled(false));
+$('qr-enable-now').addEventListener('click', (event) => {
+  if (state.qr) toggleVehicleStatus(state.qr, event.currentTarget);
+});
 $('page-prev').addEventListener('click', () => {
   if (state.page > 1) { state.page -= 1; render(); }
 });
@@ -1288,7 +1388,7 @@ $('editor-form').addEventListener('submit', async (event) => {
   button.disabled = true;
   showFieldErrors();
   setText('editor-error', '');
-  const body = { plate: normalizePlate($('plate').value), owner: $('owner').value, registeredAt: $('registeredAt').value };
+  const body = { plate: normalizePlate($('plate').value), owner: $('owner').value, registeredAt: $('registeredAt').value, disabled: $('vehicle-disabled').checked };
   try {
     // 车牌号先在页面里查一遍（空、超长、带控制字符），不用等服务器回应
     const plateProblem = plateError(body.plate);

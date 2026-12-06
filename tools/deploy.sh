@@ -21,6 +21,7 @@ cd "$(dirname "$0")/.."
 SSH=(ssh -o BatchMode=yes -o ConnectTimeout=15)
 SCP=(scp -q -o BatchMode=yes -o ConnectTimeout=15)
 [[ -n "${DEPLOY_KEY:-}" ]] && { SSH+=(-i "$DEPLOY_KEY"); SCP+=(-i "$DEPLOY_KEY"); }
+[[ -n "${DEPLOY_PROXY_CMD:-}" ]] && { SSH+=(-o "ProxyCommand=$DEPLOY_PROXY_CMD"); SCP+=(-o "ProxyCommand=$DEPLOY_PROXY_CMD"); }
 
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
